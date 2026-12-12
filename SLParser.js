@@ -83,6 +83,9 @@
             method: 'POST', headers, body: JSON.stringify({ id: reader_book })
         }).then(r => r.json());
 
+        // Название книги — для <title> экспортируемого HTML и имени файла
+        let bookTitle = cleanText(bookResponse.title) || 'StudentLibrary Export';
+
         // --- СОЗДАНИЕ ТИТУЛЬНОГО ЛИСТА ---
         if (bookResponse.book_title_data) {
             const getTagInfo = (tag) => {
@@ -97,6 +100,8 @@
 
             const authors = cleanText(getTagInfo('authors'));
             const title = cleanText(getTagInfo('title')) || bookResponse.title;
+            // Уточняем название книги из титульных данных
+            if (title) bookTitle = title;
             const publisher = cleanText(getTagInfo('publisher'));
             const year = cleanText(getTagInfo('year'));
             const isbn = cleanText(getTagInfo('isbn'));
@@ -154,16 +159,18 @@
         tocContainer.appendChild(tocList);
         contentBox.appendChild(tocContainer);
 
-        function extractHeaders(bodyArray, targetMap, currentChapterId) {
+        // Уровень подзаголовка — это глубина вложенности в дереве toc.body,
+        // а не длина locator: у «2.1» и «2.1.1» locator одинаковой длины.
+        function extractHeaders(bodyArray, targetMap, depth) {
             bodyArray.forEach(item => {
                 if (item.locator && item.head) {
                     const parts = item.locator.split('/');
                     const tabNumber = parts[parts.length - 1]; 
                     if (!targetMap[tabNumber]) targetMap[tabNumber] = [];
-                    targetMap[tabNumber].push({ text: item.head, level: parts.length }); 
+                    targetMap[tabNumber].push({ text: item.head, level: depth }); 
                 }
                 if (item.body && item.body.length > 0) {
-                    extractHeaders(item.body, targetMap, currentChapterId);
+                    extractHeaders(item.body, targetMap, depth + 1);
                 }
             });
         }
@@ -191,9 +198,21 @@ tocItem.textContent = chapterTitleText;
 tocList.appendChild(tocItem);
 
             const subHeadersMap = {};
+            let minSubLevel = Infinity;   // минимальный уровень подзаголовков главы -> h2
             if (tabsConfResponse.toc && tabsConfResponse.toc.body) {
-                extractHeaders(tabsConfResponse.toc.body, subHeadersMap, chap.id);
+                extractHeaders(tabsConfResponse.toc.body, subHeadersMap, 0);
+                Object.values(subHeadersMap).flat().forEach(h => {
+                    if (h.level < minSubLevel) minSubLevel = h.level;
+                });
             }
+
+            // Тексты заголовков, которые мы выводим сами из оглавления.
+            // API вкладывает эти же заголовки в HTML вкладок (div.head_of_sect*) —
+            // их надо убирать, чтобы не дублировать.
+            const emittedHeadings = new Set([cleanText(chapterTitleText)]);
+            Object.values(subHeadersMap).flat().forEach(h => {
+                emittedHeadings.add(cleanText(h.text));
+            });
 
             // Вывод Заголовка Главы
             const chapTitleEl = document.createElement('h1'); 
@@ -211,9 +230,13 @@ tocList.appendChild(tocItem);
                 
                 if (subHeadersMap[tabId]) {
                     subHeadersMap[tabId].forEach(subHead => {
-                        // Подзаголовки выводим тегами <h3>
-                        const subHeadEl = document.createElement('h3');
-                        subHeadEl.style.cssText = 'margin-top: 35px; margin-bottom: 15px; font-size: 20px; font-weight: bold; color: #333;';
+                        // Минимальный уровень подзаголовков — h2 (2.1, 2.2),
+                        // вложенные уровни — h3 (2.1.1, 2.1.2 и т.д.)
+                        const isH2 = subHead.level === minSubLevel;
+                        const subHeadEl = document.createElement(isH2 ? 'h2' : 'h3');
+                        subHeadEl.style.cssText = isH2
+                            ? 'margin-top: 45px; margin-bottom: 18px; font-size: 22px; font-weight: bold; color: #222; border-bottom: 1px solid #ddd; padding-bottom: 6px;'
+                            : 'margin-top: 35px; margin-bottom: 15px; font-size: 20px; font-weight: bold; color: #333;';
                         subHeadEl.innerText = cleanText(subHead.text);
                         contentBox.appendChild(subHeadEl);
                     });
@@ -231,6 +254,26 @@ tocList.appendChild(tocItem);
                     if (htmlChunk && htmlChunk.trim() !== '') {
                         // &nbsp; -> обычный пробел, чтобы не мешал переносам строк в PDF
                         parserDiv.innerHTML = htmlChunk.replace(/&nbsp;/gi, ' ');
+                        
+                        // Убираем заголовки, которые API вкладывает в HTML вкладок
+                        // (div.head_of_sect1/2/...): мы уже вывели их сами из оглавления.
+                        Array.from(parserDiv.querySelectorAll('div')).forEach(div => {
+                            if (/^head_of_sect/i.test(div.getAttribute('class') || '') ||
+                                (div.className && String(div.className).match(/^head_of_sect/i))) {
+                                const divText = cleanText(div.innerText);
+                                if (emittedHeadings.has(divText)) {
+                                    // Дубль уже выведенного заголовка — удаляем
+                                    div.remove();
+                                } else {
+                                    // Неожиданный заголовок из вкладки: терять нельзя,
+                                    // конвертируем в h3, чтобы иерархия сохранилась
+                                    const h3 = document.createElement('h3');
+                                    h3.style.cssText = 'margin-top: 35px; margin-bottom: 15px; font-size: 20px; font-weight: bold; color: #333;';
+                                    h3.innerText = divText;
+                                    div.replaceWith(h3);
+                                }
+                            }
+                        });
                         
                         const allEls = parserDiv.querySelectorAll('*');
                         allEls.forEach(el => {
@@ -310,12 +353,19 @@ async function downloadStandaloneHtml() {
         }
     }
 
+    // Название книги (очищенное) — для <title> и имени файла
+    const fileTitle = cleanText(bookTitle) || 'StudentLibrary Export';
+    // Экранируем HTML-сущности для <title>
+    const escTitle = fileTitle.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    // Убираем символы, недопустимые в имени файла
+    const safeFileName = fileTitle.replace(/[\\/:*?"<>|]/g, '_').trim();
+
     // Дальше всё как раньше — contentBox.innerHTML уже содержит base64
     const html = `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
-<title>${document.title || 'StudentLibrary Export'}</title>
+<title>${escTitle}</title>
 <style>
 body { font-family: Georgia, serif; font-size: 12pt; line-height: 1.5; color: black; }
 p { text-indent: 1.2cm; text-align: left; white-space: normal; hyphens: none; }
@@ -323,6 +373,7 @@ a { color: black; text-decoration: none; }
 .toc-item { display: block; margin-bottom: 6px; }
 .page-break-before { page-break-before: always; break-before: page; }
 .page-break-after  { page-break-after:  always; break-after:  page; }
+h1, h2, h3 { page-break-after: avoid; break-after: avoid; }
 img { max-width: 100%; height: auto; display: block; margin: 0 auto; }
 @page { margin: 2cm; size: A4 portrait; }
 </style>
@@ -333,7 +384,7 @@ img { max-width: 100%; height: auto; display: block; margin: 0 auto; }
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = 'studentlibrary-book.html';
+    link.download = `${safeFileName || 'studentlibrary-book'}.html`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 5000);
 }
