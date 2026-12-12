@@ -6,20 +6,20 @@
 
     const overlay = document.createElement('div');
     overlay.id = 'my-pdf-overlay';
-    overlay.style.cssText = 'position: absolute; top:0; left:0; width: 100%; min-height: 100vh; z-index: 99999999; background: white; color: black; font-size: 18px; font-family: Georgia, serif; line-height: 1.6; padding: 40px; box-sizing: border-box; text-align: left; isolation: isolate; overflow-y: auto; scroll-behavior: smooth;';
+    overlay.style.cssText = 'position: absolute; top:0; left:0; width: 100%; min-height: 100vh; z-index: 99999999; background: white; color: black; font-size: 21px; font-family: Georgia, serif; line-height: 1.6; padding: 40px; box-sizing: border-box; text-align: left; isolation: isolate; overflow-y: auto; scroll-behavior: smooth;';
     
     // Стили для корректной печати титульника, оглавления и текста
     const printStyles = document.createElement('style');
     printStyles.innerHTML = `
         @media print {
             body, html { margin: 0; padding: 0; box-shadow: none; background: white; }
-            #my-pdf-overlay { position: relative !important; overflow: visible !important; padding: 0 !important; width: 100% !important; font-size: 12pt !important; }
+            #my-pdf-overlay { position: relative !important; overflow: visible !important; padding: 0 !important; width: 100% !important; font-size: 14pt !important; }
             #my-pdf-overlay > div { max-width: 100% !important; margin: 0 !important; padding: 0 !important; }
             
             /* Заголовки */
-            #my-pdf-overlay h1 { font-size: 18pt !important; margin-top: 1cm !important; margin-bottom: 0.5cm !important; page-break-after: avoid; }
-            #my-pdf-overlay h2 { font-size: 16pt !important; margin-top: 0.8cm !important; margin-bottom: 0.4cm !important; page-break-after: avoid; }
-            #my-pdf-overlay h3 { font-size: 14pt !important; margin-top: 0.6cm !important; margin-bottom: 0.3cm !important; page-break-after: avoid; }
+            #my-pdf-overlay h1 { font-size: 20pt !important; margin-top: 1cm !important; margin-bottom: 0.5cm !important; page-break-after: avoid; }
+            #my-pdf-overlay h2 { font-size: 18pt !important; margin-top: 0.8cm !important; margin-bottom: 0.4cm !important; page-break-after: avoid; }
+            #my-pdf-overlay h3 { font-size: 16pt !important; margin-top: 0.6cm !important; margin-bottom: 0.3cm !important; page-break-after: avoid; }
             
             /* Текст */
             #my-pdf-overlay p { margin-bottom: 0.3cm !important; text-indent: 1.2cm; text-align: justify; widows: 2; orphans: 2; }
@@ -116,10 +116,10 @@
                 titleHTML += `<img src="${coverUrl}" style="max-height: 350px; margin-bottom: 30px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); border: 1px solid #eee;">`;
             }
 
-            if (authors) titleHTML += `<div style="font-size: 20px; margin-bottom: 20px; color: #555;">${authors}</div>`;
-            if (title) titleHTML += `<h1 style="font-size: 36px; margin: 0 0 40px 0; font-weight: bold; line-height: 1.2;">${title}</h1>`;
+            if (authors) titleHTML += `<div style="font-size: 23px; margin-bottom: 20px; color: #555;">${authors}</div>`;
+            if (title) titleHTML += `<h1 style="font-size: 42px; margin: 0 0 40px 0; font-weight: bold; line-height: 1.2;">${title}</h1>`;
             
-            titleHTML += `<div style="margin-top: auto; font-size: 16px; color: #555;">`;
+            titleHTML += `<div style="margin-top: auto; font-size: 19px; color: #555;">`;
             if (publisher) titleHTML += `<div>${publisher}</div>`;
             if (year) titleHTML += `<div>${year} г.</div>`;
             titleHTML += `</div>`;
@@ -131,7 +131,7 @@
             if (bibliograpy || annotation || isbn) {
                 const infoPage = document.createElement('div');
                 infoPage.className = 'page-break-after';
-                infoPage.style.cssText = 'font-size: 14px; text-align: justify; padding: 40px; background: #fff; margin-top: 20px; line-height: 1.6;';
+                infoPage.style.cssText = 'font-size: 17px; text-align: justify; padding: 40px; background: #fff; margin-top: 20px; line-height: 1.6;';
                 
                 let infoHTML = '';
                 if (isbn) infoHTML += `<p><strong>ISBN:</strong> ${isbn}</p>`;
@@ -152,10 +152,10 @@
         const tocContainer = document.createElement('div');
         tocContainer.className = 'page-break-after';
         tocContainer.style.cssText = 'padding: 20px; margin-bottom: 40px;';
-        tocContainer.innerHTML = '<h1 style="text-align: center; margin-bottom: 30px; font-size: 28px;">Оглавление</h1>';
+        tocContainer.innerHTML = '<h1 style="text-align: center; margin-bottom: 30px; font-size: 33px;">Оглавление</h1>';
         
         const tocList = document.createElement('div');
-        tocList.style.cssText = 'line-height: 1.6; font-size: 16px;';
+        tocList.style.cssText = 'line-height: 1.6; font-size: 19px;';
         tocContainer.appendChild(tocList);
         contentBox.appendChild(tocContainer);
 
@@ -219,7 +219,7 @@ tocList.appendChild(tocItem);
             chapTitleEl.id = chapterAnchor;
             // Класс page-break-before переносит каждую новую главу на новый лист при печати
             chapTitleEl.className = 'page-break-before';
-            chapTitleEl.style.cssText = 'margin-top: 60px; font-size: 26px; border-bottom: 2px solid #ccc; padding-bottom: 10px; margin-bottom: 30px;';
+            chapTitleEl.style.cssText = 'margin-top: 60px; font-size: 30px; border-bottom: 2px solid #ccc; padding-bottom: 10px; margin-bottom: 30px;';
             chapTitleEl.innerText = chapterTitleText;
             contentBox.appendChild(chapTitleEl);
             
@@ -235,8 +235,8 @@ tocList.appendChild(tocItem);
                         const isH2 = subHead.level === minSubLevel;
                         const subHeadEl = document.createElement(isH2 ? 'h2' : 'h3');
                         subHeadEl.style.cssText = isH2
-                            ? 'margin-top: 45px; margin-bottom: 18px; font-size: 22px; font-weight: bold; color: #222; border-bottom: 1px solid #ddd; padding-bottom: 6px;'
-                            : 'margin-top: 35px; margin-bottom: 15px; font-size: 20px; font-weight: bold; color: #333;';
+                            ? 'margin-top: 45px; margin-bottom: 18px; font-size: 25px; font-weight: bold; color: #222; border-bottom: 1px solid #ddd; padding-bottom: 6px;'
+                            : 'margin-top: 35px; margin-bottom: 15px; font-size: 23px; font-weight: bold; color: #333;';
                         subHeadEl.innerText = cleanText(subHead.text);
                         contentBox.appendChild(subHeadEl);
                     });
@@ -268,7 +268,7 @@ tocList.appendChild(tocItem);
                                     // Неожиданный заголовок из вкладки: терять нельзя,
                                     // конвертируем в h3, чтобы иерархия сохранилась
                                     const h3 = document.createElement('h3');
-                                    h3.style.cssText = 'margin-top: 35px; margin-bottom: 15px; font-size: 20px; font-weight: bold; color: #333;';
+                                    h3.style.cssText = 'margin-top: 35px; margin-bottom: 15px; font-size: 23px; font-weight: bold; color: #333;';
                                     h3.innerText = divText;
                                     div.replaceWith(h3);
                                 }
@@ -367,7 +367,7 @@ async function downloadStandaloneHtml() {
 <meta charset="utf-8">
 <title>${escTitle}</title>
 <style>
-body { font-family: Georgia, serif; font-size: 12pt; line-height: 1.5; color: black; }
+body { font-family: Georgia, serif; font-size: 14pt; line-height: 1.5; color: black; }
 p { text-indent: 1.2cm; text-align: left; white-space: normal; hyphens: none; }
 a { color: black; text-decoration: none; }
 .toc-item { display: block; margin-bottom: 6px; }
