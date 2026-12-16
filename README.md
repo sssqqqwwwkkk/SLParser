@@ -40,15 +40,31 @@ inside the visible viewport and is removed from the DOM on scroll. This means:
 5. **Embeds all images** — every image is fetched while the session is still
    active and stored inside the file as a Base64 data URI, making the output
    fully self-contained with no internet connection required.
-6. **Auto-downloads the result** — once parsing is complete the browser
-   automatically prompts you to save the finished `.html` file.
+6. **Downloads videos** — video clips from the book are saved as separate
+   `.mp4` files next to the HTML and wired in with relative links (the
+   standard approach for EPUB3). A poster frame is generated for each clip:
+   it serves as a preview in the browser and as a fallback for readers that
+   cannot play video.
+7. **Auto-downloads the result** — once parsing is complete the browser
+   automatically prompts you to save the finished `.html` file (plus the
+   `.mp4` video files, if the book has any).
 
 ---
 
 ## 📦 Output format
 
 The script produces a **single standalone HTML file** — all text, styles and
-images are packed into one document.
+images are packed into one document. Videos (if the book has any) are saved
+as **separate `.mp4` files in the same folder** and wired in with relative
+links, which makes them easy to package inside an EPUB3. Keep the video
+files next to the HTML file.
+
+> ⚠️ **Videos and EPUB.** EPUB3 formally allows video, but only some readers
+> can actually play it (Apple Books and a few others). In the rest, the
+> generated poster frame will be shown instead of the clip. When assembling
+> an EPUB manually, remember to put the `.mp4` files into the archive and
+> declare them in the manifest (`media-type="video/mp4"`); Calibre and Sigil
+> will pick up the files via the relative links automatically.
 
 This is a universal intermediate format that can easily be converted into
 whatever you need
@@ -81,3 +97,12 @@ whatever you need
   requires no internet connection to view or print.
 - The file size may be noticeably larger than the original due to Base64
   encoding of images (+~33% per image).
+- Videos are downloaded the same way as images (with session cookies and
+  the Bearer token); the preferred source is `video/mp4`, with `video/ogg`
+  as a fallback. Each clip is saved as `<Book title>_video_NN.mp4` next to
+  the HTML file.
+- A poster frame for each video is generated right in the browser: the clip
+  is seeked to ~the 2nd second, the frame is captured via `<canvas>` and
+  embedded inside `<video>` as fallback content.
+- If a book contains several videos, the browser may ask for permission to
+  download "multiple files" — click "Allow" so that every file is saved.

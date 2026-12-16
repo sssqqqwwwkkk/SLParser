@@ -33,7 +33,7 @@
             
             #parser-progress { display: none !important; }
             @page { margin: 2cm; size: A4 portrait; }
-            img { max-width: 100% !important; height: auto !important; page-break-inside: avoid; display: block; margin: 0 auto; }
+            img, video { max-width: 100% !important; height: auto !important; page-break-inside: avoid; display: block; margin: 0 auto; }
         }
     `;
     document.head.appendChild(printStyles);
@@ -275,12 +275,23 @@ tocList.appendChild(tocItem);
                             }
                         });
                         
+                        // Подписи к видео/медиа-объектам (a.obj-x11-a): href="" — битая ссылка,
+                        // а класс срежется ниже, поэтому ставим маркер и оформим подпись позже
+                        Array.from(parserDiv.querySelectorAll('a')).forEach(a => {
+                            if (/obj-x11/i.test(a.getAttribute('class') || '')) {
+                                a.setAttribute('data-caption', '1');
+                                a.removeAttribute('href');
+                            }
+                        });
+
                         const allEls = parserDiv.querySelectorAll('*');
                         allEls.forEach(el => {
-                            if (el.tagName.toLowerCase() !== 'img') {
-                                el.removeAttribute('style');
-                            } else {
+                            const tag = el.tagName.toLowerCase();
+                            if (tag === 'img' || tag === 'video') {
+                                // Картинки и видео оформляем как иллюстрации, стили не срезаем
                                 el.style.cssText = 'max-width: 100%; height: auto; display: block; margin: 20px auto; border-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);';
+                            } else {
+                                el.removeAttribute('style');
                             }
                             el.removeAttribute('class');
                             el.removeAttribute('id');
@@ -294,6 +305,14 @@ tocList.appendChild(tocItem);
                             p.style.marginBottom = '12px';
                             p.style.textIndent = '30px';
                             p.style.textAlign = 'justify';
+                        });
+
+                        // Подписи к видео («Видео 1.1. …»): центрируем, курсив, без красной строки
+                        Array.from(parserDiv.querySelectorAll('a[data-caption]')).forEach(a => {
+                            a.removeAttribute('data-caption');
+                            a.style.cssText = 'display: block; text-align: center; text-decoration: none; color: #555; margin: 10px 0 25px;';
+                            const p = a.querySelector('p');
+                            if (p) p.style.cssText = 'text-align: center; text-indent: 0; font-style: italic; font-size: 0.9em; color: #555; margin: 0;';
                         });
 
                         Array.from(parserDiv.childNodes).forEach(node => {
@@ -317,6 +336,59 @@ tocList.appendChild(tocItem);
         document.body.style.overflow = 'hidden';
 
 async function downloadStandaloneHtml() {
+    // Название книги (очищенное) — для <title>, имени HTML-файла и имён видео-файлов
+    const fileTitle = cleanText(bookTitle) || 'StudentLibrary Export';
+    // Экранируем HTML-сущности для <title>
+    const escTitle = fileTitle.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    // Убираем символы, недопустимые в имени файла
+    const safeFileName = fileTitle.replace(/[\\/:*?"<>|]/g, '_').trim();
+    // Для имён видео-файлов дополнительно убираем пробелы — такие ссылки
+    // безопаснее при упаковке в EPUB
+    const safeMediaName = (safeFileName || 'book').replace(/\s+/g, '_');
+
+    // Генерирует постер-кадр (data URL) из видео-blob'а: ролик проматывается
+    // до ~2-й секунды, кадр снимается через <canvas>. Постер нужен как превью
+    // в браузере и как fallback для читалок, не умеющих проигрывать <video>.
+    function makeVideoPoster(blob) {
+        return new Promise((resolve, reject) => {
+            const objUrl = URL.createObjectURL(blob);
+            const v = document.createElement('video');
+            v.muted = true;
+            v.preload = 'auto';
+            v.src = objUrl;
+
+            const cleanup = () => { try { URL.revokeObjectURL(objUrl); } catch (e) {} };
+            const timer = setTimeout(() => { cleanup(); reject(new Error('Таймаут создания постера')); }, 20000);
+
+            v.addEventListener('loadedmetadata', () => {
+                const t = (isFinite(v.duration) && v.duration > 0) ? Math.min(2, v.duration / 4) : 0.01;
+                v.currentTime = Math.max(0.01, t);
+            }, { once: true });
+
+            v.addEventListener('seeked', () => {
+                try {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = v.videoWidth || 640;
+                    canvas.height = v.videoHeight || 360;
+                    canvas.getContext('2d').drawImage(v, 0, 0, canvas.width, canvas.height);
+                    clearTimeout(timer);
+                    cleanup();
+                    resolve(canvas.toDataURL('image/jpeg', 0.85));
+                } catch (e) {
+                    clearTimeout(timer);
+                    cleanup();
+                    reject(e);
+                }
+            }, { once: true });
+
+            v.addEventListener('error', () => {
+                clearTimeout(timer);
+                cleanup();
+                reject(new Error('Не удалось загрузить видео для постера'));
+            }, { once: true });
+        });
+    }
+
     const images = Array.from(contentBox.querySelectorAll('img'));
 
     if (images.length > 0) {
@@ -353,14 +425,105 @@ async function downloadStandaloneHtml() {
         }
     }
 
-    // Название книги (очищенное) — для <title> и имени файла
-    const fileTitle = cleanText(bookTitle) || 'StudentLibrary Export';
-    // Экранируем HTML-сущности для <title>
-    const escTitle = fileTitle.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    // Убираем символы, недопустимые в имени файла
-    const safeFileName = fileTitle.replace(/[\\/:*?"<>|]/g, '_').trim();
+    // --- ВИДЕО ---
+    // Каждый ролик скачивается отдельным файлом (.mp4), а в HTML ставится
+    // относительная ссылка на него: при упаковке в EPUB3 файлы кладутся в
+    // архив рядом с текстом. Внутрь <video> дополнительно вкладывается
+    // постер-кадр (base64) — читалки, не умеющие проигрывать видео,
+    // покажут хотя бы кадр вместо пустого места.
+    // Все перезаписи <video> делаем в отсоединённом клоне: media-элемент вне
+    // документа не начинает загрузку ресурса, поэтому замена src на
+    // относительное имя файла не порождает битый запрос (404) к текущему
+    // сайту из живой страницы-оверлея. Видео в оверлее остаётся рабочим.
+    const exportBox = contentBox.cloneNode(true);
+    const videos = Array.from(exportBox.querySelectorAll('video'));
+    let videoDone = 0;
 
-    // Дальше всё как раньше — contentBox.innerHTML уже содержит base64
+    for (let vi = 0; vi < videos.length; vi++) {
+        const videoEl = videos[vi];
+        updateProgress(`🎬 Скачиваем видео (${vi + 1}/${videos.length})...`);
+        try {
+            // Источники в порядке предпочтения: mp4 -> ogg (flv браузеры не воспроизводят)
+            const sources = Array.from(videoEl.querySelectorAll('source'))
+                .map(s => ({ src: s.getAttribute('src'), type: (s.getAttribute('type') || '').toLowerCase() }))
+                .filter(s => s.src)
+                .sort((a, b) => {
+                    const rank = s => s.type.includes('mp4') ? 0 : (s.type.includes('ogg') ? 1 : 2);
+                    return rank(a) - rank(b);
+                });
+
+            // Если у <video> задан собственный src — тоже учитываем как запасной
+            const ownSrc = videoEl.getAttribute('src');
+            if (ownSrc) sources.push({ src: ownSrc, type: '' });
+
+            let blob = null;
+            for (const candidate of sources) {
+                try {
+                    const resp = await fetch(candidate.src, {
+                        credentials: 'include',   // передаём куки сессии
+                        headers: { 'Authorization': `Bearer ${reader_access_token}` }
+                    });
+                    if (!resp.ok) continue;
+                    const candidateBlob = await resp.blob();
+                    if (candidateBlob && candidateBlob.size > 0) { blob = candidateBlob; break; }
+                } catch (e) { /* пробуем следующий источник */ }
+            }
+
+            if (!blob) {
+                console.warn('Не удалось скачать видео, источники:', sources.map(s => s.src));
+                continue;
+            }
+
+            // Расширение по MIME-типу ответа
+            const mime = (blob.type || '').toLowerCase();
+            const ext = mime.includes('ogg') ? '.ogv' : '.mp4';
+            const videoFileName = `${safeMediaName}_video_${String(vi + 1).padStart(2, '0')}${ext}`;
+
+            // Постер-кадр — превью и страховка для читалок без поддержки видео
+            let posterDataUrl = null;
+            try {
+                posterDataUrl = await makeVideoPoster(blob);
+            } catch (e) {
+                console.warn('Не удалось создать постер-кадр видео:', e);
+            }
+
+            // Переписываем <video>: относительная ссылка на файл, лежащий рядом с HTML
+            Array.from(videoEl.querySelectorAll('source')).forEach(s => s.remove());
+            videoEl.setAttribute('src', videoFileName);
+            videoEl.setAttribute('controls', '');
+            videoEl.setAttribute('preload', 'metadata');
+            if (posterDataUrl) {
+                videoEl.setAttribute('poster', posterDataUrl);
+                // Fallback-контент: браузеры с поддержкой видео его НЕ показывают,
+                // а EPUB-читалки, игнорирующие <video>, отрисуют кадр вместо пустоты
+                const fallbackImg = document.createElement('img');
+                fallbackImg.src = posterDataUrl;
+                fallbackImg.alt = 'Кадр из видео';
+                fallbackImg.style.cssText = 'max-width: 100%; height: auto; display: block; margin: 0 auto;';
+                videoEl.appendChild(fallbackImg);
+            }
+
+            // Скачиваем сам ролик отдельным файлом (кладём рядом с HTML — для EPUB)
+            const fileUrl = URL.createObjectURL(blob);
+            const vlink = document.createElement('a');
+            vlink.href = fileUrl;
+            vlink.download = videoFileName;
+            vlink.click();
+            setTimeout(() => URL.revokeObjectURL(fileUrl), 120000);
+            await new Promise(res => setTimeout(res, 500));
+
+            videoDone++;
+        } catch (e) {
+            console.warn('Ошибка при обработке видео:', e);
+        }
+    }
+
+    if (videos.length > 0) {
+        updateProgress(`🎬 Видео обработано: ${videoDone}/${videos.length}`);
+    }
+
+    // Дальше всё как раньше — exportBox (клон contentBox) уже содержит
+    // base64-картинки и переписанные ссылки на видео-файлы
     const html = `<!doctype html>
 <html>
 <head>
@@ -375,10 +538,11 @@ a { color: black; text-decoration: none; }
 .page-break-after  { page-break-after:  always; break-after:  page; }
 h1, h2, h3 { page-break-after: avoid; break-after: avoid; }
 img { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+video { max-width: 100%; height: auto; display: block; margin: 20px auto; }
 @page { margin: 2cm; size: A4 portrait; }
 </style>
 </head>
-<body>${contentBox.innerHTML}</body>
+<body>${exportBox.innerHTML}</body>
 </html>`;
 
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
